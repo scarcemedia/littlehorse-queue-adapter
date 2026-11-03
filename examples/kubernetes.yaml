@@ -1,0 +1,181 @@
+# Starting values: adjust names, tenant, sizing, image tag and certificate SANs.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: autoscaling-adapters
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: littlehorse-queue-adapter
+  namespace: autoscaling-adapters
+data:
+  LHC_API_HOST: littlehorse.littlehorse.svc.cluster.local
+  LHC_API_PORT: "2023"
+  LHC_API_PROTOCOL: TLS
+  LHC_TENANT_ID: example-tenant
+  config.json: |
+    {
+      "queues": [
+        {"alias": "page-snapshots", "taskDef": "take-page-snapshot"},
+        {"alias": "dmca-submissions", "taskDef": "submit-dmca-notice"},
+        {"alias": "dmca-emails", "taskDef": "send-dmca-email"}
+      ],
+      "rpcTimeout": "2s",
+      "maxConcurrentRequests": 8
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: littlehorse-queue-adapter
+  namespace: autoscaling-adapters
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: littlehorse-queue-adapter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: littlehorse-queue-adapter
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 15
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: adapter
+          # Pin to a published release tag or digest before use.
+          image: docker.custenborder.com/scarcemedia/littlehorse-queue-adapter:latest
+          args: ["-config", "/etc/adapter/config.json"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: LHC_API_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: littlehorse-queue-adapter
+                  key: LHC_API_HOST
+            - name: LHC_API_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: littlehorse-queue-adapter
+                  key: LHC_API_PORT
+            - name: LHC_API_PROTOCOL
+              valueFrom:
+                configMapKeyRef:
+                  name: littlehorse-queue-adapter
+                  key: LHC_API_PROTOCOL
+            - name: LHC_TENANT_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: littlehorse-queue-adapter
+                  key: LHC_TENANT_ID
+            - name: LHC_CA_CERT
+              value: /etc/littlehorse/ca.crt
+            - name: LHC_CLIENT_CERT
+              value: /etc/littlehorse/tls.crt
+            - name: LHC_CLIENT_KEY
+              value: /etc/littlehorse/tls.key
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          startupProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/adapter
+              readOnly: true
+            - name: tls
+              mountPath: /etc/littlehorse
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: littlehorse-queue-adapter
+            items:
+              - key: config.json
+                path: config.json
+        - name: tls
+          secret:
+            # Provision this Secret separately; no credentials belong in Git.
+            secretName: littlehorse-adapter-tls
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: littlehorse-queue-adapter
+  namespace: autoscaling-adapters
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: littlehorse-queue-adapter
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# Existing worker StatefulSet and this ScaledObject must share a namespace.
+# KEDA creates/manages the HPA there. Do not create another HPA for this target.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: page-snapshot-workers
+  namespace: task-workers
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: StatefulSet
+    name: page-snapshot-workers
+  minReplicaCount: 1
+  maxReplicaCount: 20
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        format: json
+        valueLocation: queueDepth
+        targetValue: "5"
+        # KEDA 2.21 syntax: 3s HTTP timeout > 2s adapter RPC deadline.
+        timeout: "3s"
+        url: http://littlehorse-queue-adapter.autoscaling-adapters.svc.cluster.local:8080/queues/page-snapshots

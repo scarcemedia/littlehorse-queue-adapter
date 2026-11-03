@@ -1,0 +1,1 @@
+# littlehorse-queue-adapter

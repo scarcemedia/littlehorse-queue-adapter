@@ -3,3 +3,6 @@
 !go.sum
 !*.go
 !Dockerfile
+!LICENSE
+!packaging/collect-go-licenses.sh
+!packaging/go-licenses.txt

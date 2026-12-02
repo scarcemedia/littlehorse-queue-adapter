@@ -1,6 +1,7 @@
-name: Publish Image
+name: CI and Publish
 
 on:
+  pull_request:
   push:
     branches: ['**']
 
@@ -16,17 +17,37 @@ env:
 
 jobs:
   ci:
-    if: github.repository == 'scarcemedia/littlehorse-queue-adapter' && !github.event.deleted
+    name: Go and container checks
+    if: github.event_name == 'pull_request' || !github.event.deleted
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
-    uses: ./.github/workflows/ci.yml
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Check formatting
+        run: test -z "$(gofmt -l ./*.go)"
+      - run: go test ./...
+      - run: go test -race ./...
+      - run: go vet ./...
+      - name: Build Linux binary
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/littlehorse-queue-adapter" .
+      - name: Check container build
+        if: github.event_name == 'pull_request'
+        run: docker buildx build --platform linux/amd64 --output type=cacheonly .
 
   publish:
     needs: ci
+    if: github.event_name == 'push' && github.repository == 'scarcemedia/littlehorse-queue-adapter'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
+      pull-requests: read
     steps:
       - name: Check whether to release
         id: release
@@ -36,10 +57,16 @@ jobs:
           result-encoding: string
           script: |
             const { data } = await github.rest.git.getRef({ ...context.repo, ref: 'heads/main' });
-            return String(data.object.sha === context.sha);
+            if (data.object.sha !== context.sha) return 'branch';
+            if (context.payload.forced) return 'main';
+            const pulls = await github.paginate(github.rest.repos.listPullRequestsAssociatedWithCommit, {
+              ...context.repo, commit_sha: context.sha,
+            });
+            return pulls.some(pr => pr.merged_at && pr.base.ref === 'main' && pr.merge_commit_sha === context.sha)
+              ? 'merge' : 'main';
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: ${{ steps.release.outputs.result == 'true' && '0' || '1' }}
+          fetch-depth: ${{ (steps.release.outputs.result == 'main' || steps.release.outputs.result == 'merge') && '0' || '1' }}
           persist-credentials: false
       - name: Compute branch image tag
         id: branch
@@ -52,7 +79,7 @@ jobs:
           echo "tag=branch-${branch:0:100}_${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
       - name: Compute release tag
         id: tag
-        if: steps.release.outputs.result == 'true'
+        if: steps.release.outputs.result == 'main' || steps.release.outputs.result == 'merge'
         shell: bash
         run: |
           set -euo pipefail
@@ -80,7 +107,7 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.branch.outputs.tag }}
             ${{ steps.tag.outputs.tag && format('{0}/{1}:{2}', env.REGISTRY, env.IMAGE_NAME, steps.tag.outputs.tag) || '' }}
-            ${{ steps.tag.outputs.tag && format('{0}/{1}:latest', env.REGISTRY, env.IMAGE_NAME) || '' }}
+            ${{ steps.release.outputs.result == 'merge' && format('{0}/{1}:latest', env.REGISTRY, env.IMAGE_NAME) || '' }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.licenses=Apache-2.0

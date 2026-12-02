@@ -38,13 +38,14 @@ jobs:
         run: |
           set -euo pipefail
           prefix=$(date -u +%Y.%m)
+          existing_tags=$(git tag -l "${prefix}.*")
           max_num=-1
           while IFS= read -r existing_tag; do
             suffix="${existing_tag##*.}"
             if [[ "$suffix" =~ ^[0-9]+$ ]] && (( 10#$suffix > max_num )); then
               max_num=$((10#$suffix))
             fi
-          done < <(git tag -l "${prefix}.*")
+          done <<< "$existing_tags"
           echo "tag=${prefix}.$(printf '%02d' "$((max_num + 1))")" >> "$GITHUB_OUTPUT"
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:

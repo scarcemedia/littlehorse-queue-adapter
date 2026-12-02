@@ -13,36 +13,37 @@ polling, application retry loop, cache, database or custom autoscaling controlle
 
 ## Compatibility and count semantics
 
-The SDK is pinned to **LittleHorse v1.3.1**. The minimum released server and root
+The SDK is pinned to **LittleHorse v1.3.2**. The minimum released server and root
 Go module exposing `CountTaskRun` with `task_def_name` and `TASK_SCHEDULED` is
-**v1.2.0**; this project targets **server v1.3.1**. The module is
+**v1.2.0**; this project targets **server v1.3.2**. The module is
 `github.com/littlehorse-enterprises/littlehorse`, with packages under `sdk-go/`.
-Go **1.27.2** builds this project. The KEDA example uses **2.21** trigger syntax.
+Go **1.27.4** builds this project. The KEDA example uses **2.21** trigger syntax.
 
-Verified against official release source:
+Verified against the official tagged source:
 
-- [API schema](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/schemas/littlehorse/service.proto#L1890-L1905):
+- [API schema](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/schemas/littlehorse/service.proto#L1890-L1905):
   `CountTaskRunRequest{task_def_name, status}` returns `Count.value`, an **eventually
   consistent int64**, not a transactional snapshot of dispatchable queue entries.
-- [Count request validation](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/server/src/main/java/io/littlehorse/server/streams/lhinternalscan/count/CountTaskRunRequestModel.java):
+- [Count request validation](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/server/streams/lhinternalscan/count/CountTaskRunRequestModel.java):
   requires a nonempty TaskDef name and accepts only `TASK_SCHEDULED`.
-- [Count lookup](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/server/src/main/java/io/littlehorse/server/streams/BackendInternalComms.java#L561-L582):
+- [Count lookup](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/server/streams/BackendInternalComms.java#L561-L582):
   reads a tenant-scoped counted index. A missing index returns successful zero;
   **the count RPC does not verify TaskDef existence**. The adapter checks each
   TaskDef with `GetTaskDef` at startup, then probes the count API. A TaskDef deleted
   afterward can still yield successful zero until the adapter restarts.
-- [TaskRun indexing and retries](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/server/src/main/java/io/littlehorse/common/model/getable/core/taskrun/TaskRunModel.java):
+- [TaskRun indexing and retries](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/common/model/getable/core/taskrun/TaskRunModel.java):
   the counted tag selects the backing TaskRun `status == TASK_SCHEDULED` and exact
   TaskDef. Initial scheduled work is included; running and terminal work is
   excluded. Historical attempts are not separate items. Retry backoff uses
   `TASK_PENDING`; future scheduled workflows and task nodes not yet reached do not
-  contribute. **v1.3.1 has a source-level retry-indexing limitation:** dispatching
-  a retry sets the attempt status without transitioning the backing TaskRun status
-  used by the counted index. Requeued attempts can be omitted even when their
-  public TaskRun status is `TASK_SCHEDULED`. Do not rely on this count to measure a
-  complete retry backlog. This path is effectively unchanged from v1.2.0.
-- [RPC authorization defaults](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/server/src/main/java/io/littlehorse/server/auth/RequestAuthorizer.java#L98-L149):
-  [`countTaskRun` has no `@Authorize` override](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/server/src/main/java/io/littlehorse/server/LHServerListener.java#L1357-L1364),
+  contribute. **v1.3.2 still has a source-level retry-indexing limitation:**
+  dispatching a retry sets the attempt status without transitioning the backing
+  TaskRun status used by the counted index. Requeued attempts can be omitted even
+  when their public TaskRun status is `TASK_SCHEDULED`. Do not rely on this count
+  to measure a complete retry backlog. This path is effectively unchanged from
+  v1.2.0.
+- [RPC authorization defaults](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/server/auth/RequestAuthorizer.java#L98-L149):
+  [`countTaskRun` has no `@Authorize` override](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/server/LHServerListener.java#L1357-L1364),
   so it defaults to **`ALL_ACTIONS` over `ACL_ALL_RESOURCES`** in the applicable
   authorization context (or an admin principal). Ordinary TaskRun read permissions
   are insufficient. Inadequate permissions return `PERMISSION_DENIED`. Account
@@ -219,7 +220,9 @@ repository or organization Actions secrets with access to this repository.
 
 ## Real-server integration smoke check — not executed here
 
-Use a disposable tenant on **LittleHorse 1.3.1** and a matching `lhctl` 1.3.1.
+Use a disposable tenant on **LittleHorse 1.3.2** and a matching `lhctl` 1.3.2.
+Both are available as `1.3.2` images in `ghcr.io/littlehorse-enterprises/littlehorse`
+(`lh-server` and `lhctl`).
 Configure the adapter and CLI for the same endpoint, tenant and authorized identity.
 Pre-register a TaskDef and a no-input WfSpec whose single task uses that TaskDef;
 for the commands below it is `take-page-snapshot`. Use a one-queue adapter config

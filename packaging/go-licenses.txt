@@ -1,5 +1,6 @@
 # Module, version, paths in the resolved module (or Go toolchain).
 # Review against the target's go list -deps output when versions change.
+# Source-file entries preserve complete inline notices verbatim.
 cloud.google.com/go/compute/metadata v0.10.0 LICENSE
 github.com/coreos/go-oidc/v3 v3.21.0 LICENSE NOTICE
 github.com/go-jose/go-jose/v4 v4.1.9 LICENSE json/LICENSE
@@ -9,6 +10,10 @@ github.com/littlehorse-enterprises/littlehorse v1.3.2 sdk-go/LICENSE.md licenses
 github.com/magiconair/properties v1.18.13 LICENSE.md
 github.com/ztrue/tracerr v0.4.0 LICENSE
 go go1.27.4 LICENSE PATENTS
+go go1.27.4 src/runtime/memmove_amd64.s
+go go1.27.4 src/math/log.go src/math/exp.go src/math/exp_amd64.s
+go go1.27.4 src/crypto/internal/fips140/aes/aes_generic.go
+go go1.27.4 src/crypto/internal/fips140/edwards25519/scalar.go src/crypto/internal/fips140/nistec/p256_ordinv.go
 go go1.27.4 src/vendor/golang.org/x/crypto/LICENSE src/vendor/golang.org/x/crypto/PATENTS
 go go1.27.4 src/vendor/golang.org/x/net/LICENSE src/vendor/golang.org/x/net/PATENTS
 go go1.27.4 src/vendor/golang.org/x/sys/LICENSE src/vendor/golang.org/x/sys/PATENTS
@@ -19,4 +24,5 @@ golang.org/x/sys v0.50.0 LICENSE PATENTS
 golang.org/x/text v0.44.0 LICENSE PATENTS
 google.golang.org/genproto/googleapis/rpc v0.0.0-20260817212433-ac3dfec99bb1 LICENSE
 google.golang.org/grpc v1.85.0 LICENSE NOTICE.txt
-google.golang.org/protobuf v1.36.12 LICENSE PATENTS
+# The four linked Well-Known Types share this byte-identical 2008 Google notice.
+google.golang.org/protobuf v1.36.12 LICENSE PATENTS types/known/timestamppb/timestamp.pb.go

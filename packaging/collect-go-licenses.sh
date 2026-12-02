@@ -22,7 +22,7 @@ reviewed=$(awk 'NF && $1 !~ /^#/ {
 diff -u --label 'reviewed licenses' --label 'built dependencies' \
     <(printf '%s\n' "$reviewed") <(awk '{print $1, $2}' <<< "$modules")
 
-while read -r module version files; do
+while read -r module version files || [[ -n $module ]]; do
     case $module in ''|\#*) continue ;; esac
     directory=$(awk -v module="$module" '$1 == module {print $3}' <<< "$modules")
     for file in $files; do

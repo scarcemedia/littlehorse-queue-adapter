@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/littlehorse-enterprises/littlehorse v1.3.2
+	go.yaml.in/yaml/v4 v4.0.0
 	google.golang.org/grpc v1.85.0
 )
 

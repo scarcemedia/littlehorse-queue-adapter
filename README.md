@@ -58,11 +58,12 @@ or returns a non-2xx response; it never becomes an empty queue.
 
 ## Configuration and running
 
-Use [`examples/config.json`](examples/config.json). Queue aliases map to exact
+Use [`examples/config.yaml`](examples/config.yaml). Queue aliases map to exact
 TaskDef names; all configured TaskDefs must already exist in the selected tenant.
 Names are case-sensitive alphanumeric/hyphen strings with alphanumeric ends.
-Duplicate aliases or JSON properties, null values, unknown JSON fields, missing
-queues and invalid settings fail startup. Optional settings:
+Duplicate aliases or keys, null values, unknown fields, missing queues and
+invalid settings fail startup. If you already have a JSON config, pass its path
+with `-config`. Optional settings:
 
 | Setting | Default | Accepted values |
 |---|---|---|
@@ -109,7 +110,7 @@ Run `curl` in a separate terminal after the adapter starts:
 
 ```sh
 export LHC_API_HOST=localhost LHC_API_PORT=2023 LHC_TENANT_ID=default
-go run . -config examples/config.json -listen :8080
+go run . -config examples/config.yaml -listen :8080
 curl --fail http://localhost:8080/queues/image-resizes
 # {"queueDepth":40}
 ```
@@ -207,17 +208,15 @@ go vet ./...
 docker buildx build --platform linux/amd64 --load -t littlehorse-queue-adapter .
 ```
 
-The multi-stage Dockerfile pins both base-image digests, builds a static binary
-and runs as UID/GID 65532 in distroless with CA roots. The Docker context allowlist
-excludes configuration and secrets.
+The multi-stage Dockerfile builds a static binary and runs as UID/GID 65532 in
+distroless with CA roots. The Docker context excludes configuration and secrets.
 
-GitHub-hosted x64 Ubuntu runners run formatting, tests, race tests, vet and a Linux
-binary build. PRs also build the `linux/amd64` container without pushing it. Only
-pushes to `main` in `scarcemedia/littlehorse-queue-adapter` publish after CI passes.
-The release job checks that the run's commit is still the tip of `main` before
-using `GITHUB_TOKEN` to push `YYYY.MM.NN` and `latest` tags of the `linux/amd64`
-image to `ghcr.io/scarcemedia/littlehorse-queue-adapter`, then creates a GitHub
-release with the dated image reference. **There is no deployment job.**
+GitHub-hosted runners run Go checks. PRs build the `linux/amd64` container without
+pushing. Pushes to any branch in `scarcemedia/littlehorse-queue-adapter` build and
+publish that image to `ghcr.io/scarcemedia/littlehorse-queue-adapter` after CI passes.
+The tag includes the branch and short commit SHA, e.g. `branch-feature-queue_a1b2c3d`.
+If the commit is still the tip of `main`, the same image also gets `YYYY.MM.NN`
+and `latest` tags, and the workflow creates a GitHub release. There is no deployment job.
 
 Maintainers should protect `main` before the first GHCR release: require PRs and the
 `Go and container checks` status check before merging. After the first successful

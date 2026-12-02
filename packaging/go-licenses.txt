@@ -1,5 +1,6 @@
 # Module, version, paths in the resolved module (or Go toolchain).
 # Review against the target's go list -deps output when versions change.
+go.yaml.in/yaml/v4 v4.0.0 LICENSE NOTICE
 # Source-file entries preserve complete inline notices verbatim.
 cloud.google.com/go/compute/metadata v0.10.0 LICENSE
 github.com/coreos/go-oidc/v3 v3.21.0 LICENSE NOTICE

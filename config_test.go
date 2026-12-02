@@ -7,7 +7,12 @@ import (
 )
 
 func TestLoadConfig(t *testing.T) {
-	cfg, err := loadConfig(strings.NewReader(`{"queues":[{"alias":"image-resizes","taskDef":"resize-image"}]}`))
+	cfg, err := loadConfig(strings.NewReader(`
+# Queue names can be edited in a ConfigMap.
+queues:
+  - alias: image-resizes
+    taskDef: resize-image
+`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +43,13 @@ func TestRejectInvalidConfig(t *testing.T) {
 		`{"queues":[{"alias":"q","alias":"other","taskDef":"task"}]}`,
 		`{"queues":[{"alias":"q","taskDef":"task"}],"rpcTimeout":"2s","rpcTimeout":"1s"}`,
 		`{"queues":[{"alias":"q","taskDef":"task"}]} {}`,
+		"queues: [{alias: q, taskDef: task}]\nrpcTimeout:",
+		"queues: [null, {alias: q, taskDef: task}]",
+		"queues: [{alias: q, taskDef: task}]\nrpcTimeout: 2s\nrpcTimeout: 1s",
+		"queues: [{alias: q, taskDef: task}]\nmaxConcurrentRequests: 2.0",
+		"queues: [{alias: true, taskDef: task}]",
+		"queues: [{alias: q, taskDef: task, typo: true}]",
+		"queues: [{alias: q, taskDef: task}]\n---\n{}",
 	} {
 		t.Run(input, func(t *testing.T) {
 			if _, err := loadConfig(strings.NewReader(input)); err == nil {

@@ -1,9 +1,0 @@
-{
-  "queues": [
-    {"alias": "image-resizes", "taskDef": "resize-image"},
-    {"alias": "thumbnails", "taskDef": "generate-thumbnail"},
-    {"alias": "report-exports", "taskDef": "export-report"}
-  ],
-  "rpcTimeout": "2s",
-  "maxConcurrentRequests": 8
-}

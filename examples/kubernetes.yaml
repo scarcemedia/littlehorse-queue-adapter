@@ -14,16 +14,16 @@ data:
   LHC_API_PORT: "2023"
   LHC_API_PROTOCOL: TLS
   LHC_TENANT_ID: example-tenant
-  config.json: |
-    {
-      "queues": [
-        {"alias": "image-resizes", "taskDef": "resize-image"},
-        {"alias": "thumbnails", "taskDef": "generate-thumbnail"},
-        {"alias": "report-exports", "taskDef": "export-report"}
-      ],
-      "rpcTimeout": "2s",
-      "maxConcurrentRequests": 8
-    }
+  config.yaml: |
+    queues:
+      - alias: image-resizes
+        taskDef: resize-image
+      - alias: thumbnails
+        taskDef: generate-thumbnail
+      - alias: report-exports
+        taskDef: export-report
+    rpcTimeout: 2s
+    maxConcurrentRequests: 8
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -54,9 +54,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: adapter
-          # Pin to a published release tag or digest before use.
+          # Use a published release tag for a specific version.
           image: ghcr.io/scarcemedia/littlehorse-queue-adapter:latest
-          args: ["-config", "/etc/adapter/config.json"]
+          args: ["-config", "/etc/adapter/config.yaml"]
           ports:
             - name: http
               containerPort: 8080
@@ -127,8 +127,8 @@ spec:
           configMap:
             name: littlehorse-queue-adapter
             items:
-              - key: config.json
-                path: config.json
+              - key: config.yaml
+                path: config.yaml
         - name: tls
           secret:
             # Provision this Secret separately; no credentials belong in Git.

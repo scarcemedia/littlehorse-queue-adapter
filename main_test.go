@@ -21,7 +21,7 @@ func TestRunRejectsIncompatibleServer(t *testing.T) {
 		return nil, status.Error(codes.Unimplemented, "private")
 	}})
 	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"queues":[{"alias":"page-snapshots","taskDef":"take-page-snapshot"}]}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"queues":[{"alias":"image-resizes","taskDef":"resize-image"}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	err := run(context.Background(), path, "127.0.0.1:0", slog.New(slog.NewJSONHandler(io.Discard, nil)))
@@ -56,7 +56,7 @@ func TestGracefulShutdownDrainsRequests(t *testing.T) {
 	response := make(chan int, 1)
 	go func() {
 		client := &http.Client{Timeout: 5 * time.Second}
-		resp, err := client.Get("http://" + listener.Addr().String() + "/queues/page-snapshots")
+		resp, err := client.Get("http://" + listener.Addr().String() + "/queues/image-resizes")
 		if err != nil {
 			response <- 0
 			return

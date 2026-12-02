@@ -1,8 +1,8 @@
 {
   "queues": [
-    {"alias": "page-snapshots", "taskDef": "take-page-snapshot"},
-    {"alias": "dmca-submissions", "taskDef": "submit-dmca-notice"},
-    {"alias": "dmca-emails", "taskDef": "send-dmca-email"}
+    {"alias": "image-resizes", "taskDef": "resize-image"},
+    {"alias": "thumbnails", "taskDef": "generate-thumbnail"},
+    {"alias": "report-exports", "taskDef": "export-report"}
   ],
   "rpcTimeout": "2s",
   "maxConcurrentRequests": 8

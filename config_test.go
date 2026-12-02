@@ -7,11 +7,11 @@ import (
 )
 
 func TestLoadConfig(t *testing.T) {
-	cfg, err := loadConfig(strings.NewReader(`{"queues":[{"alias":"page-snapshots","taskDef":"take-page-snapshot"}]}`))
+	cfg, err := loadConfig(strings.NewReader(`{"queues":[{"alias":"image-resizes","taskDef":"resize-image"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.queues["page-snapshots"] != "take-page-snapshot" || cfg.rpcTimeout != 2*time.Second || cfg.maxConcurrent != 8 {
+	if cfg.queues["image-resizes"] != "resize-image" || cfg.rpcTimeout != 2*time.Second || cfg.maxConcurrent != 8 {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
 	cfg, err = loadConfig(strings.NewReader(`{"queues":[{"alias":"q","taskDef":"Task-1"}],"rpcTimeout":"500ms","maxConcurrentRequests":2}`))

@@ -17,9 +17,9 @@ data:
   config.json: |
     {
       "queues": [
-        {"alias": "page-snapshots", "taskDef": "take-page-snapshot"},
-        {"alias": "dmca-submissions", "taskDef": "submit-dmca-notice"},
-        {"alias": "dmca-emails", "taskDef": "send-dmca-email"}
+        {"alias": "image-resizes", "taskDef": "resize-image"},
+        {"alias": "thumbnails", "taskDef": "generate-thumbnail"},
+        {"alias": "report-exports", "taskDef": "export-report"}
       ],
       "rpcTimeout": "2s",
       "maxConcurrentRequests": 8
@@ -52,7 +52,7 @@ spec:
       containers:
         - name: adapter
           # Pin to a published release tag or digest before use.
-          image: docker.custenborder.com/scarcemedia/littlehorse-queue-adapter:latest
+          image: ghcr.io/scarcemedia/littlehorse-queue-adapter:latest
           args: ["-config", "/etc/adapter/config.json"]
           ports:
             - name: http
@@ -151,13 +151,13 @@ spec:
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
-  name: page-snapshot-workers
+  name: image-resize-workers
   namespace: task-workers
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: StatefulSet
-    name: page-snapshot-workers
+    name: image-resize-workers
   minReplicaCount: 1
   maxReplicaCount: 20
   advanced:
@@ -178,4 +178,4 @@ spec:
         targetValue: "5"
         # KEDA 2.21 syntax: 3s HTTP timeout > 2s adapter RPC deadline.
         timeout: "3s"
-        url: http://littlehorse-queue-adapter.autoscaling-adapters.svc.cluster.local:8080/queues/page-snapshots
+        url: http://littlehorse-queue-adapter.autoscaling-adapters.svc.cluster.local:8080/queues/image-resizes

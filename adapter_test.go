@@ -34,7 +34,7 @@ func (f fakeClient) GetTaskDef(ctx context.Context, req *lhproto.TaskDefId, _ ..
 }
 
 func testConfig() config {
-	return config{queues: map[string]string{"page-snapshots": "take-page-snapshot"}, rpcTimeout: time.Second, maxConcurrent: 2}
+	return config{queues: map[string]string{"image-resizes": "resize-image"}, rpcTimeout: time.Second, maxConcurrent: 2}
 }
 
 func TestQueueResponse(t *testing.T) {
@@ -61,13 +61,13 @@ func TestQueueResponse(t *testing.T) {
 			var calls int
 			client := fakeClient{count: func(ctx context.Context, req *lhproto.CountTaskRunRequest) (*lhproto.Count, error) {
 				calls++
-				if req.TaskDefName != "take-page-snapshot" || req.Status != lhproto.TaskStatus_TASK_SCHEDULED {
+				if req.TaskDefName != "resize-image" || req.Status != lhproto.TaskStatus_TASK_SCHEDULED {
 					t.Errorf("wrong count filter: %v", req)
 				}
 				return tc.count, tc.err
 			}}
 			a := newAdapter(testConfig(), client, slog.New(slog.NewJSONHandler(&logs, nil)))
-			r := httptest.NewRequest("GET", "/queues/page-snapshots?taskDef=other&tenant=other&endpoint=other", nil)
+			r := httptest.NewRequest("GET", "/queues/image-resizes?taskDef=other&tenant=other&endpoint=other", nil)
 			w := httptest.NewRecorder()
 			a.handler().ServeHTTP(w, r)
 			if w.Code != tc.code || calls != 1 {
@@ -103,7 +103,7 @@ func TestLocalRoutesAndReadiness(t *testing.T) {
 		code         int
 	}{
 		{"GET", "/queues/unknown", 404}, {"GET", "/queues/", 404},
-		{"POST", "/queues/page-snapshots", 405}, {"GET", "/healthz", 200},
+		{"POST", "/queues/image-resizes", 405}, {"GET", "/healthz", 200},
 		{"GET", "/readyz", 503},
 	} {
 		w := httptest.NewRecorder()
@@ -142,7 +142,7 @@ func TestDeadlineAndCancellation(t *testing.T) {
 			}}
 			a := newAdapter(cfg, client, slog.Default())
 			w := httptest.NewRecorder()
-			a.handler().ServeHTTP(w, httptest.NewRequest("GET", "/queues/page-snapshots", nil).WithContext(ctx))
+			a.handler().ServeHTTP(w, httptest.NewRequest("GET", "/queues/image-resizes", nil).WithContext(ctx))
 			want := context.DeadlineExceeded
 			if cancelRequest {
 				want = context.Canceled
@@ -175,7 +175,7 @@ func TestConcurrencyBound(t *testing.T) {
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/queues/page-snapshots", nil))
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/queues/image-resizes", nil))
 	}()
 	select {
 	case <-entered:
@@ -183,7 +183,7 @@ func TestConcurrencyBound(t *testing.T) {
 		t.Fatal("first RPC did not start")
 	}
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest("GET", "/queues/page-snapshots", nil))
+	handler.ServeHTTP(w, httptest.NewRequest("GET", "/queues/image-resizes", nil))
 	if w.Code != 503 || calls.Load() != 1 {
 		t.Fatalf("concurrency not bounded: HTTP=%d RPC calls=%d", w.Code, calls.Load())
 	}

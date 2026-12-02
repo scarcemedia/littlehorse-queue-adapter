@@ -102,12 +102,15 @@ refresh can outlive an HTTP request because the SDK serializes refresh and may
 probe more than one OAuth authentication style. Each token HTTP attempt is
 bounded. Token endpoint TLS uses system roots, not `LHC_CA_CERT`.
 
-For a trusted local plaintext development server:
+For a trusted local plaintext development server, register the sample TaskDefs
+first. If you only registered `resize-image`, point `-config` at a one-queue file
+that maps `image-resizes` to it instead.
+Run `curl` in a separate terminal after the adapter starts:
 
 ```sh
 export LHC_API_HOST=localhost LHC_API_PORT=2023 LHC_TENANT_ID=default
 go run . -config examples/config.json -listen :8080
-curl --fail http://localhost:8080/queues/page-snapshots
+curl --fail http://localhost:8080/queues/image-resizes
 # {"queueDepth":40}
 ```
 
@@ -150,10 +153,11 @@ prefer OpenTelemetry over OTLP.
 
 [`examples/kubernetes.yaml`](examples/kubernetes.yaml) contains the adapter's
 Deployment, ClusterIP Service, non-secret ConfigMap, external TLS Secret reference,
-resource sizing/probes and a ScaledObject targeting an **existing** StatefulSet.
-The namespaces and TLS certificate names must match your installation. If the
-registry requires pull authentication, provision an image-pull Secret and reference
-it in the adapter pod spec.
+resource sizing/probes and a ScaledObject targeting an **existing** StatefulSet
+named `image-resize-workers`. The namespaces and TLS certificate names must match
+your installation. Pin the GHCR image to a published release tag or digest before
+deploying. For a private image, provision a Kubernetes image-pull Secret with
+GHCR read access and reference it in the adapter pod spec.
 
 The **ScaledObject and KEDA-generated HPA live in `task-workers`**, alongside the
 worker StatefulSet; the adapter is in `autoscaling-adapters`, LittleHorse in
@@ -198,25 +202,28 @@ Queue aggregation, weighted demand and scale-to-zero are outside this version.
 go test ./...
 go test -race ./...
 go vet ./...
-docker build -t littlehorse-queue-adapter .
+docker buildx build --platform linux/amd64 --load -t littlehorse-queue-adapter .
 ```
 
 The multi-stage Dockerfile pins both base-image digests, builds a static binary
 and runs as UID/GID 65532 in distroless with CA roots. The Docker context allowlist
 excludes configuration and secrets.
 
-GitHub Actions follows the existing self-hosted registry convention:
+GitHub-hosted CI runs formatting, tests, race tests, vet and a Linux binary build.
+PRs also build the `linux/amd64` container without pushing it. Only pushes to `main`
+in `scarcemedia/littlehorse-queue-adapter` publish after CI passes. The release job
+uses `GITHUB_TOKEN` to push `YYYY.MM.NN` and `latest` tags of the `linux/amd64`
+image to `ghcr.io/scarcemedia/littlehorse-queue-adapter`, then creates a GitHub
+release with the dated image reference. **There is no deployment job.**
 
-- PR CI and reusable CI run formatting, tests, race tests, vet and a Linux build.
-- Branch pushes/manual builds run CI then push
-  `docker.custenborder.com/scarcemedia/littlehorse-queue-adapter:branch-<branch>_<sha>`
-  (or a validated manual tag).
-- Main runs CI then publishes `YYYY.MM.NN` and `latest` images, followed by a GitHub
-  release. **There is no deployment job.**
-
-Provide a self-hosted runner with Go setup support, a C compiler for race tests,
-Docker/Buildx and registry access. Supply `NEXUS_USERNAME` and `NEXUS_PASSWORD` as
-repository or organization Actions secrets with access to this repository.
+Maintainers should protect `main` before the first GHCR release: require PRs and the
+`Go and container checks` status check before merging. After the first successful
+publish, confirm the tags and GitHub release. GHCR packages start private, and
+package visibility is managed separately from repository visibility. To allow
+anonymous pulls, set the package to public in its **Package settings** and
+verify an unauthenticated pull of the dated tag. If the workflow cannot write an
+existing package, check **Manage Actions access** in the package settings and
+grant the publishing repository write access.
 
 ## Real-server integration smoke check — not executed here
 
@@ -224,9 +231,8 @@ Use a disposable tenant on **LittleHorse 1.3.2** and a matching `lhctl` 1.3.2.
 Both are available as `1.3.2` images in `ghcr.io/littlehorse-enterprises/littlehorse`
 (`lh-server` and `lhctl`).
 Configure the adapter and CLI for the same endpoint, tenant and authorized identity.
-Pre-register a TaskDef and a no-input WfSpec whose single task uses that TaskDef;
-for the commands below it is `take-page-snapshot`. Use a one-queue adapter config
-if the other example TaskDefs are absent.
+Pre-register `resize-image` and a no-input WfSpec whose single task uses it.
+Use a one-queue adapter config if the other example TaskDefs are absent.
 
 1. Stop all workers polling that tenant/TaskDef. Start the adapter. Confirm
    `/healthz` and `/readyz` return 200. Check a newly empty queue returns zero.
@@ -235,8 +241,8 @@ if the other example TaskDefs are absent.
    ```bash
    export SMOKE_WFSPEC=your-registered-smoke-workflow
    for ((i=0; i<20; i++)); do lhctl run "$SMOKE_WFSPEC"; done
-   lhctl count taskRun take-page-snapshot --status TASK_SCHEDULED
-   curl --fail http://localhost:8080/queues/page-snapshots
+   lhctl count taskRun resize-image --status TASK_SCHEDULED
+   curl --fail http://localhost:8080/queues/image-resizes
    ```
 
    Allow for index propagation; with one task per run and no other traffic, both
@@ -253,6 +259,6 @@ if the other example TaskDefs are absent.
    After successful startup, interrupt upstream connectivity: queue GETs must
    fail non-2xx, never return zero, while local health probes remain successful.
 
-Executed locally: standard Go tests (including in-process gRPC SDK integration),
-race tests and vet. A real LittleHorse/KEDA cluster smoke check and Docker image
-build have **not** been executed in this workspace; no Docker daemon was available.
+Passed locally: Go tests (including in-process gRPC SDK integration), race tests,
+vet and the no-push `linux/amd64` Docker build check. The live LittleHorse/KEDA
+smoke check above has **not** been run.

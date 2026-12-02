@@ -40,6 +40,9 @@ spec:
       labels:
         app.kubernetes.io/name: littlehorse-queue-adapter
     spec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        kubernetes.io/arch: amd64
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 15
       securityContext:

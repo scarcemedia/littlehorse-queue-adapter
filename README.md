@@ -156,8 +156,10 @@ Deployment, ClusterIP Service, non-secret ConfigMap, external TLS Secret referen
 resource sizing/probes and a ScaledObject targeting an **existing** StatefulSet
 named `image-resize-workers`. The namespaces and TLS certificate names must match
 your installation. Pin the GHCR image to a published release tag or digest before
-deploying. For a private image, provision a Kubernetes image-pull Secret with
-GHCR read access and reference it in the adapter pod spec.
+deploying. The published image is `linux/amd64` only; the example Deployment
+selects Linux nodes with that architecture. For a private image, provision a
+Kubernetes image-pull Secret with GHCR read access and reference it in the
+adapter pod spec.
 
 The **ScaledObject and KEDA-generated HPA live in `task-workers`**, alongside the
 worker StatefulSet; the adapter is in `autoscaling-adapters`, LittleHorse in
@@ -209,10 +211,11 @@ The multi-stage Dockerfile pins both base-image digests, builds a static binary
 and runs as UID/GID 65532 in distroless with CA roots. The Docker context allowlist
 excludes configuration and secrets.
 
-GitHub-hosted CI runs formatting, tests, race tests, vet and a Linux binary build.
-PRs also build the `linux/amd64` container without pushing it. Only pushes to `main`
-in `scarcemedia/littlehorse-queue-adapter` publish after CI passes. The release job
-uses `GITHUB_TOKEN` to push `YYYY.MM.NN` and `latest` tags of the `linux/amd64`
+GitHub-hosted x64 Ubuntu runners run formatting, tests, race tests, vet and a Linux
+binary build. PRs also build the `linux/amd64` container without pushing it. Only
+pushes to `main` in `scarcemedia/littlehorse-queue-adapter` publish after CI passes.
+The release job checks that the run's commit is still the tip of `main` before
+using `GITHUB_TOKEN` to push `YYYY.MM.NN` and `latest` tags of the `linux/amd64`
 image to `ghcr.io/scarcemedia/littlehorse-queue-adapter`, then creates a GitHub
 release with the dated image reference. **There is no deployment job.**
 

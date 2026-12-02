@@ -15,6 +15,8 @@ ENV HOME=/home/nonroot
 COPY --from=build /out/littlehorse-queue-adapter /littlehorse-queue-adapter
 COPY LICENSE /usr/share/doc/littlehorse-queue-adapter/LICENSE
 COPY --from=build /out/go-licenses/ /usr/share/doc/littlehorse-queue-adapter/third-party/
+# Unicode 17 tables in Go, x/net and x/text; pinned from https://www.unicode.org/license.txt.
+COPY packaging/Unicode-17.0.0-LICENSE.txt /usr/share/doc/littlehorse-queue-adapter/third-party/unicode@17.0.0/LICENSE
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/littlehorse-queue-adapter"]

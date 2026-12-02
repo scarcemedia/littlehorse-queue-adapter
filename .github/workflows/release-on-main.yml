@@ -28,6 +28,14 @@ jobs:
       contents: write
       packages: write
     steps:
+      - name: Verify main is still at this commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { data } = await github.rest.git.getRef({ ...context.repo, ref: 'heads/main' });
+            if (data.object.sha !== context.sha) {
+              core.setFailed(`Refusing to publish ${context.sha}: refs/heads/main points to ${data.object.sha}.`);
+            }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0

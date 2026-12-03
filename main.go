@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -11,6 +12,9 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/littlehorse-enterprises/littlehorse/sdk-go/lhproto"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 func main() {
@@ -47,12 +51,15 @@ func run(ctx context.Context, configPath, address string, logger *slog.Logger) e
 		}
 	}()
 	a := newAdapter(cfg, client, logger)
-	if err := a.initialize(ctx); err != nil {
+	_, err = boundedRPC(ctx, cfg.rpcTimeout, a.slots, func(ctx context.Context) (*lhproto.LittleHorseVersion, error) {
+		return client.GetServerVersion(ctx, &emptypb.Empty{})
+	})
+	if err != nil {
 		if ctx.Err() != nil {
-			logger.Info("initialization canceled; stopping adapter")
+			logger.Info("startup canceled; stopping adapter")
 			return nil
 		}
-		return err
+		return fmt.Errorf("LittleHorse connection check failed (%s)", failureReason(err))
 	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -76,6 +83,7 @@ func (a *adapter) serve(ctx context.Context, listener net.Listener) error {
 	}
 	defer server.Close()
 	finished := make(chan error, 1)
+	a.ready.Store(true)
 	go func() { finished <- server.Serve(listener) }()
 	a.log.Info("HTTP server ready")
 	select {

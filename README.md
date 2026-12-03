@@ -27,10 +27,8 @@ Verified against the official tagged source:
 - [Count request validation](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/server/streams/lhinternalscan/count/CountTaskRunRequestModel.java):
   requires a nonempty TaskDef name and accepts only `TASK_SCHEDULED`.
 - [Count lookup](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/server/streams/BackendInternalComms.java#L561-L582):
-  reads a tenant-scoped counted index. A missing index returns successful zero;
-  **the count RPC does not verify TaskDef existence**. The adapter checks each
-  TaskDef with `GetTaskDef` at startup, then probes the count API. A TaskDef deleted
-  afterward can still yield successful zero until the adapter restarts.
+  reads a tenant-scoped counted index. A missing index returns successful zero.
+  Neither the count RPC nor the adapter verifies that a TaskDef exists.
 - [TaskRun indexing and retries](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/common/model/getable/core/taskrun/TaskRunModel.java):
   the counted tag selects the backing TaskRun `status == TASK_SCHEDULED` and exact
   TaskDef. Initial scheduled work is included; running and terminal work is
@@ -53,8 +51,7 @@ These are source-verified findings, **not results from a live server test**. The
 adapter returns the API's result unchanged; it cannot establish index freshness
 or repair server counting defects. Verify counts on your cluster, particularly
 after upgrading a server containing existing work. No fallback scans or derived
-execution counters are used. An unavailable/incompatible API fails initialization
-or returns a non-2xx response; it never becomes an empty queue.
+execution counters are used. A failed count RPC returns a non-2xx response.
 
 ## Configuration and running
 
@@ -125,21 +122,21 @@ after changing configuration or rotating credentials; it has no reload machinery
 
 | GET path | Behavior |
 |---|---|
-| `/queues/{alias}` | `200 {"queueDepth":<nonnegative integer>}` after one successful count RPC |
+| `/queues/{alias}` | `200 {"queueDepth":<integer>}` with the exact value from one successful count RPC, including negative counts |
 | `/healthz` | Process liveness, no upstream call |
-| `/readyz` | Successful initialization/configuration, no upstream call |
+| `/readyz` | HTTP server is ready to serve, no upstream call |
 
 All responses have `Cache-Control: no-store`. An unconfigured alias returns `404`;
 callers cannot choose a TaskDef, tenant or endpoint (query parameters do not
 override configuration). Saturation, cancellation, unavailable upstream and quota
 failures return `503`; RPC timeouts return `504`; other upstream/permission/API
-failures and invalid/nil/negative responses return `502`. Zero is returned only
+failures and missing count responses return `502`. Zero is returned only
 after a successful count response containing zero. HTTP errors contain no raw
 upstream details. There is no stale-value fallback.
 
-Startup performs serial, deadline-bounded `GetTaskDef` and `CountTaskRun` checks per
-alias. Failure exits nonzero; the HTTP listener opens only after initialization.
-Once initialized, LittleHorse outages affect queue requests, not health/readiness.
+Startup makes one deadline-bounded `GetServerVersion` RPC to check connectivity.
+Failure exits nonzero. The version is not compared and no task RPCs run at startup.
+After startup, LittleHorse outages affect queue requests, not health/readiness.
 On SIGTERM/SIGINT, readiness clears, HTTP acceptance stops, active requests drain
 for at most `rpcTimeout + 5s`, then the SDK connection closes. HTTP header/read/idle
 timeouts are `5s` / `10s` / `60s`; write timeout is `rpcTimeout + 1s`.
@@ -258,8 +255,9 @@ Use a one-queue adapter config if the other example TaskDefs are absent.
    TaskRun/attempt statuses and compare the count to confirm the documented server
    retry limitation on your exact build.
 5. Verify an unconfigured alias returns 404. Configure a nonexistent TaskDef and
-   confirm startup fails. Run with an insufficiently authorized identity and
-   confirm initialization fails with a sanitized permission classification.
+   confirm the adapter starts and serves the count reported by LittleHorse. With
+   an identity that can connect but lacks count permissions, verify the queue
+   request returns 502 while `/readyz` still returns 200.
    After successful startup, interrupt upstream connectivity: queue GETs must
    fail non-2xx, never return zero, while local health probes remain successful.
 

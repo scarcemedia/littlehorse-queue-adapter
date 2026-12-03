@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,17 +18,92 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func TestRunRejectsIncompatibleServer(t *testing.T) {
+func TestRunServesWhenCountRPCFails(t *testing.T) {
 	startSDKServer(t, sdkServer{count: func(context.Context, *lhproto.CountTaskRunRequest) (*lhproto.Count, error) {
 		return nil, status.Error(codes.Unimplemented, "private")
 	}})
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(path, []byte("queues:\n  - alias: image-resizes\n    taskDef: resize-image\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	err := run(context.Background(), path, "127.0.0.1:0", slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	if err == nil || !strings.Contains(err.Error(), "CountTaskRun failed (Unimplemented)") {
-		t.Fatalf("expected incompatible server error, got %v", err)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	stopped := make(chan struct{})
+	var runErr error
+	go func() {
+		defer close(stopped)
+		runErr = run(ctx, path, address, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	}()
+	defer func() {
+		cancel()
+		<-stopped
+	}()
+
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	httpClient := &http.Client{}
+	defer httpClient.CloseIdleConnections()
+	for _, request := range []struct {
+		path string
+		code int
+	}{
+		{"/readyz", http.StatusOK},
+		{"/queues/image-resizes", http.StatusBadGateway},
+	} {
+		for {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+request.path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := httpClient.Do(req)
+			if err == nil {
+				res.Body.Close()
+				if res.StatusCode != request.code {
+					t.Fatalf("%s: HTTP=%d want=%d", request.path, res.StatusCode, request.code)
+				}
+				break
+			}
+			select {
+			case <-stopped:
+				t.Fatalf("adapter exited before serving HTTP: %v", runErr)
+			case <-ctx.Done():
+				t.Fatalf("adapter did not serve HTTP: %v", err)
+			case <-tick.C:
+			}
+		}
+	}
+	cancel()
+	<-stopped
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+}
+
+func TestRunRejectsUnreachableLittleHorse(t *testing.T) {
+	setLHEnv(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	t.Setenv("LHC_API_HOST", "127.0.0.1")
+	t.Setenv("LHC_API_PORT", strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("rpcTimeout: 50ms\nqueues:\n  - alias: image-resizes\n    taskDef: resize-image\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	err = run(ctx, path, "127.0.0.1:0", slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err == nil || !strings.Contains(err.Error(), "LittleHorse connection check failed (DeadlineExceeded)") {
+		t.Fatalf("expected connection timeout, got %v", err)
 	}
 }
 
@@ -45,7 +121,6 @@ func TestGracefulShutdownDrainsRequests(t *testing.T) {
 	cfg := testConfig()
 	cfg.rpcTimeout = 3 * time.Second
 	a := newAdapter(cfg, client, slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	a.ready.Store(true)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

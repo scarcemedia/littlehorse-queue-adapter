@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type sdkServer struct {
@@ -33,8 +34,8 @@ func (s sdkServer) CountTaskRun(ctx context.Context, req *lhproto.CountTaskRunRe
 	return s.count(ctx, req)
 }
 
-func (s sdkServer) GetTaskDef(ctx context.Context, req *lhproto.TaskDefId) (*lhproto.TaskDef, error) {
-	return &lhproto.TaskDef{Id: req}, nil
+func (s sdkServer) GetServerVersion(context.Context, *emptypb.Empty) (*lhproto.LittleHorseVersion, error) {
+	return &lhproto.LittleHorseVersion{}, nil
 }
 
 func startSDKServer(t *testing.T, server sdkServer) {
@@ -67,7 +68,7 @@ func TestOfficialSDKIntegration(t *testing.T) {
 		if req.TaskDefName != "resize-image" || req.Status != lhproto.TaskStatus_TASK_SCHEDULED {
 			t.Errorf("wrong SDK request: %v", req)
 		}
-		if calls.Load() > 2 {
+		if calls.Load() > 1 {
 			return nil, status.Error(codes.ResourceExhausted, "private quota detail")
 		}
 		return &lhproto.Count{Value: 40}, nil
@@ -79,9 +80,6 @@ func TestOfficialSDKIntegration(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	a := newAdapter(cfg, client, slog.Default())
-	if err := a.initialize(context.Background()); err != nil {
-		t.Fatal(err)
-	}
 	for _, want := range []int{200, 503} {
 		w := httptest.NewRecorder()
 		a.handler().ServeHTTP(w, httptest.NewRequest("GET", "/queues/image-resizes", nil))
@@ -89,7 +87,7 @@ func TestOfficialSDKIntegration(t *testing.T) {
 			t.Fatalf("HTTP=%d want=%d body=%s", w.Code, want, w.Body)
 		}
 	}
-	if calls.Load() != 3 {
+	if calls.Load() != 2 {
 		t.Fatalf("SDK retried a quota failure: calls=%d", calls.Load())
 	}
 }

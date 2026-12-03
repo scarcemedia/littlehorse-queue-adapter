@@ -215,9 +215,10 @@ GitHub-hosted runners run Go checks. PRs build the `linux/amd64` container witho
 pushing. Pushes to any branch in `scarcemedia/littlehorse-queue-adapter` build and
 publish that image to `ghcr.io/scarcemedia/littlehorse-queue-adapter` after CI passes.
 The tag includes the branch and short commit SHA, e.g. `branch-feature-queue_a1b2c3d`.
-If the commit is still the tip of `main`, the same image also gets a
-`YYYY.MM.NN` tag and a GitHub release. Only PRs merged into `main` move the
-`latest` image tag. There is no deployment job.
+Each successful PR merge into `main` also gets a `YYYY.MM.NN` image tag and a
+matching GitHub release. Direct pushes to `main` get only the branch tag.
+`latest` moves after the release is created and never rolls back to an older
+merge when runs finish out of order. There is no deployment job.
 
 Maintainers should protect `main` before the first GHCR release: require PRs and the
 `Go and container checks` status check before merging. After the first successful

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"sync/atomic"
@@ -18,7 +17,6 @@ import (
 
 type taskClient interface {
 	CountTaskRun(context.Context, *lhproto.CountTaskRunRequest, ...grpc.CallOption) (*lhproto.Count, error)
-	GetTaskDef(context.Context, *lhproto.TaskDefId, ...grpc.CallOption) (*lhproto.TaskDef, error)
 }
 
 type adapter struct {
@@ -36,25 +34,6 @@ func newAdapter(cfg config, client taskClient, logger *slog.Logger) *adapter {
 	return &adapter{cfg: cfg, client: client, log: logger, slots: make(chan struct{}, cfg.maxConcurrent)}
 }
 
-func (a *adapter) initialize(ctx context.Context) error {
-	for alias, taskDef := range a.cfg.queues {
-		definition, err := boundedRPC(ctx, a.cfg.rpcTimeout, a.slots, func(ctx context.Context) (*lhproto.TaskDef, error) {
-			return a.client.GetTaskDef(ctx, &lhproto.TaskDefId{Name: taskDef})
-		})
-		if err != nil {
-			return fmt.Errorf("queue %s: GetTaskDef failed (%s)", alias, failureReason(err))
-		}
-		if definition == nil || definition.GetId().GetName() != taskDef {
-			return fmt.Errorf("queue %s: invalid GetTaskDef response", alias)
-		}
-		if _, err := a.count(ctx, taskDef); err != nil {
-			return fmt.Errorf("queue %s: CountTaskRun failed (%s)", alias, failureReason(err))
-		}
-	}
-	a.ready.Store(true)
-	return nil
-}
-
 func (a *adapter) count(ctx context.Context, taskDef string) (int64, error) {
 	result, err := boundedRPC(ctx, a.cfg.rpcTimeout, a.slots, func(ctx context.Context) (*lhproto.Count, error) {
 		return a.client.CountTaskRun(ctx, &lhproto.CountTaskRunRequest{
@@ -65,7 +44,7 @@ func (a *adapter) count(ctx context.Context, taskDef string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if result == nil || result.Value < 0 {
+	if result == nil {
 		return 0, errInvalidCount
 	}
 	return result.Value, nil

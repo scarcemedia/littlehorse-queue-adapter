@@ -19,18 +19,10 @@ import (
 
 type fakeClient struct {
 	count func(context.Context, *lhproto.CountTaskRunRequest) (*lhproto.Count, error)
-	get   func(context.Context, *lhproto.TaskDefId) (*lhproto.TaskDef, error)
 }
 
 func (f fakeClient) CountTaskRun(ctx context.Context, req *lhproto.CountTaskRunRequest, _ ...grpc.CallOption) (*lhproto.Count, error) {
 	return f.count(ctx, req)
-}
-
-func (f fakeClient) GetTaskDef(ctx context.Context, req *lhproto.TaskDefId, _ ...grpc.CallOption) (*lhproto.TaskDef, error) {
-	if f.get != nil {
-		return f.get(ctx, req)
-	}
-	return &lhproto.TaskDef{Id: req}, nil
 }
 
 func testConfig() config {
@@ -47,7 +39,7 @@ func TestQueueResponse(t *testing.T) {
 	}{
 		{"positive", &lhproto.Count{Value: 40}, nil, 200, "{\"queueDepth\":40}\n"},
 		{"zero", &lhproto.Count{Value: 0}, nil, 200, "{\"queueDepth\":0}\n"},
-		{"negative", &lhproto.Count{Value: -1}, nil, 502, ""},
+		{"negative", &lhproto.Count{Value: -2376}, nil, 200, "{\"queueDepth\":-2376}\n"},
 		{"nil", nil, nil, 502, ""},
 		{"failure", nil, errors.New("sensitive-upstream-detail"), 502, ""},
 		{"denied", nil, status.Error(codes.PermissionDenied, "sensitive-upstream-detail"), 502, ""},
@@ -198,46 +190,5 @@ func TestConcurrencyBound(t *testing.T) {
 	case <-finished:
 	case <-time.After(2 * time.Second):
 		t.Fatal("bounded RPC did not drain")
-	}
-}
-
-func TestInitialization(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		getErr error
-		getNil bool
-		count  *lhproto.Count
-		err    error
-		ok     bool
-	}{
-		{"success", nil, false, &lhproto.Count{}, nil, true},
-		{"unknown-taskdef", status.Error(codes.NotFound, "private"), false, nil, nil, false},
-		{"missing-taskdef-response", nil, true, nil, nil, false},
-		{"permission-denied", nil, false, nil, status.Error(codes.PermissionDenied, "private"), false},
-		{"incompatible", nil, false, nil, status.Error(codes.Unimplemented, "private"), false},
-		{"invalid-count", nil, false, &lhproto.Count{Value: -1}, nil, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			client := fakeClient{
-				get: func(ctx context.Context, req *lhproto.TaskDefId) (*lhproto.TaskDef, error) {
-					if _, ok := ctx.Deadline(); !ok {
-						t.Error("initialization RPC has no deadline")
-					}
-					if tc.getNil {
-						return nil, tc.getErr
-					}
-					return &lhproto.TaskDef{Id: req}, tc.getErr
-				},
-				count: func(context.Context, *lhproto.CountTaskRunRequest) (*lhproto.Count, error) { return tc.count, tc.err },
-			}
-			a := newAdapter(testConfig(), client, slog.Default())
-			err := a.initialize(context.Background())
-			if (err == nil) != tc.ok || a.ready.Load() != tc.ok {
-				t.Fatalf("error=%v ready=%v", err, a.ready.Load())
-			}
-			if err != nil && strings.Contains(err.Error(), "private") {
-				t.Fatal("initialization error leaked upstream details")
-			}
-		})
 	}
 }

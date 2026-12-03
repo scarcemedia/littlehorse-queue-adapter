@@ -7,11 +7,16 @@ import (
 )
 
 func TestLoadConfig(t *testing.T) {
-	cfg, err := loadConfig(strings.NewReader(`{"queues":[{"alias":"page-snapshots","taskDef":"take-page-snapshot"}]}`))
+	cfg, err := loadConfig(strings.NewReader(`
+# Queue names can be edited in a ConfigMap.
+queues:
+  - alias: image-resizes
+    taskDef: resize-image
+`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.queues["page-snapshots"] != "take-page-snapshot" || cfg.rpcTimeout != 2*time.Second || cfg.maxConcurrent != 8 {
+	if cfg.queues["image-resizes"] != "resize-image" || cfg.rpcTimeout != 2*time.Second || cfg.maxConcurrent != 8 {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
 	cfg, err = loadConfig(strings.NewReader(`{"queues":[{"alias":"q","taskDef":"Task-1"}],"rpcTimeout":"500ms","maxConcurrentRequests":2}`))
@@ -38,6 +43,13 @@ func TestRejectInvalidConfig(t *testing.T) {
 		`{"queues":[{"alias":"q","alias":"other","taskDef":"task"}]}`,
 		`{"queues":[{"alias":"q","taskDef":"task"}],"rpcTimeout":"2s","rpcTimeout":"1s"}`,
 		`{"queues":[{"alias":"q","taskDef":"task"}]} {}`,
+		"queues: [{alias: q, taskDef: task}]\nrpcTimeout:",
+		"queues: [null, {alias: q, taskDef: task}]",
+		"queues: [{alias: q, taskDef: task}]\nrpcTimeout: 2s\nrpcTimeout: 1s",
+		"queues: [{alias: q, taskDef: task}]\nmaxConcurrentRequests: 2.0",
+		"queues: [{alias: true, taskDef: task}]",
+		"queues: [{alias: q, taskDef: task, typo: true}]",
+		"queues: [{alias: q, taskDef: task}]\n---\n{}",
 	} {
 		t.Run(input, func(t *testing.T) {
 			if _, err := loadConfig(strings.NewReader(input)); err == nil {

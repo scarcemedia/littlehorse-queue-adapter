@@ -64,7 +64,7 @@ func TestOfficialSDKIntegration(t *testing.T) {
 		if got := md.Get("tenantid"); len(got) != 1 || got[0] != "test-tenant" {
 			t.Errorf("SDK did not select configured tenant: %v", got)
 		}
-		if req.TaskDefName != "take-page-snapshot" || req.Status != lhproto.TaskStatus_TASK_SCHEDULED {
+		if req.TaskDefName != "resize-image" || req.Status != lhproto.TaskStatus_TASK_SCHEDULED {
 			t.Errorf("wrong SDK request: %v", req)
 		}
 		if calls.Load() > 2 {
@@ -84,7 +84,7 @@ func TestOfficialSDKIntegration(t *testing.T) {
 	}
 	for _, want := range []int{200, 503} {
 		w := httptest.NewRecorder()
-		a.handler().ServeHTTP(w, httptest.NewRequest("GET", "/queues/page-snapshots", nil))
+		a.handler().ServeHTTP(w, httptest.NewRequest("GET", "/queues/image-resizes", nil))
 		if w.Code != want {
 			t.Fatalf("HTTP=%d want=%d body=%s", w.Code, want, w.Body)
 		}
@@ -115,7 +115,7 @@ func TestOfficialSDKCancellation(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		a.handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/queues/page-snapshots", nil).WithContext(ctx))
+		a.handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/queues/image-resizes", nil).WithContext(ctx))
 	}()
 	select {
 	case <-entered:
@@ -200,7 +200,7 @@ func TestOAuthStallKeepsRequestsCancelableAndWorkBounded(t *testing.T) {
 	first := make(chan int, 1)
 	go func() {
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest("GET", "/queues/page-snapshots", nil).WithContext(ctx))
+		handler.ServeHTTP(w, httptest.NewRequest("GET", "/queues/image-resizes", nil).WithContext(ctx))
 		first <- w.Code
 	}()
 	select {
@@ -220,7 +220,7 @@ func TestOAuthStallKeepsRequestsCancelableAndWorkBounded(t *testing.T) {
 	second := make(chan int, 1)
 	go func() {
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest("GET", "/queues/page-snapshots", nil))
+		handler.ServeHTTP(w, httptest.NewRequest("GET", "/queues/image-resizes", nil))
 		second <- w.Code
 	}()
 	deadline := time.After(time.Second)
@@ -232,7 +232,7 @@ func TestOAuthStallKeepsRequestsCancelableAndWorkBounded(t *testing.T) {
 		}
 	}
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest("GET", "/queues/page-snapshots", nil))
+	handler.ServeHTTP(w, httptest.NewRequest("GET", "/queues/image-resizes", nil))
 	if w.Code != 503 {
 		t.Fatalf("outstanding OAuth work exceeded concurrency bound: HTTP=%d", w.Code)
 	}

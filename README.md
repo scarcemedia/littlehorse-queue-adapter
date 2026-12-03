@@ -13,36 +13,37 @@ polling, application retry loop, cache, database or custom autoscaling controlle
 
 ## Compatibility and count semantics
 
-The SDK is pinned to **LittleHorse v1.3.1**. The minimum released server and root
+The SDK is pinned to **LittleHorse v1.3.2**. The minimum released server and root
 Go module exposing `CountTaskRun` with `task_def_name` and `TASK_SCHEDULED` is
-**v1.2.0**; this project targets **server v1.3.1**. The module is
+**v1.2.0**; this project targets **server v1.3.2**. The module is
 `github.com/littlehorse-enterprises/littlehorse`, with packages under `sdk-go/`.
-Go **1.27.2** builds this project. The KEDA example uses **2.21** trigger syntax.
+Go **1.27.4** builds this project. The KEDA example uses **2.21** trigger syntax.
 
-Verified against official release source:
+Verified against the official tagged source:
 
-- [API schema](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/schemas/littlehorse/service.proto#L1890-L1905):
+- [API schema](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/schemas/littlehorse/service.proto#L1890-L1905):
   `CountTaskRunRequest{task_def_name, status}` returns `Count.value`, an **eventually
   consistent int64**, not a transactional snapshot of dispatchable queue entries.
-- [Count request validation](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/server/src/main/java/io/littlehorse/server/streams/lhinternalscan/count/CountTaskRunRequestModel.java):
+- [Count request validation](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/server/streams/lhinternalscan/count/CountTaskRunRequestModel.java):
   requires a nonempty TaskDef name and accepts only `TASK_SCHEDULED`.
-- [Count lookup](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/server/src/main/java/io/littlehorse/server/streams/BackendInternalComms.java#L561-L582):
+- [Count lookup](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/server/streams/BackendInternalComms.java#L561-L582):
   reads a tenant-scoped counted index. A missing index returns successful zero;
   **the count RPC does not verify TaskDef existence**. The adapter checks each
   TaskDef with `GetTaskDef` at startup, then probes the count API. A TaskDef deleted
   afterward can still yield successful zero until the adapter restarts.
-- [TaskRun indexing and retries](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/server/src/main/java/io/littlehorse/common/model/getable/core/taskrun/TaskRunModel.java):
+- [TaskRun indexing and retries](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/common/model/getable/core/taskrun/TaskRunModel.java):
   the counted tag selects the backing TaskRun `status == TASK_SCHEDULED` and exact
   TaskDef. Initial scheduled work is included; running and terminal work is
   excluded. Historical attempts are not separate items. Retry backoff uses
   `TASK_PENDING`; future scheduled workflows and task nodes not yet reached do not
-  contribute. **v1.3.1 has a source-level retry-indexing limitation:** dispatching
-  a retry sets the attempt status without transitioning the backing TaskRun status
-  used by the counted index. Requeued attempts can be omitted even when their
-  public TaskRun status is `TASK_SCHEDULED`. Do not rely on this count to measure a
-  complete retry backlog. This path is effectively unchanged from v1.2.0.
-- [RPC authorization defaults](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/server/src/main/java/io/littlehorse/server/auth/RequestAuthorizer.java#L98-L149):
-  [`countTaskRun` has no `@Authorize` override](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.1/server/src/main/java/io/littlehorse/server/LHServerListener.java#L1357-L1364),
+  contribute. **v1.3.2 still has a source-level retry-indexing limitation:**
+  dispatching a retry sets the attempt status without transitioning the backing
+  TaskRun status used by the counted index. Requeued attempts can be omitted even
+  when their public TaskRun status is `TASK_SCHEDULED`. Do not rely on this count
+  to measure a complete retry backlog. This path is effectively unchanged from
+  v1.2.0.
+- [RPC authorization defaults](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/server/auth/RequestAuthorizer.java#L98-L149):
+  [`countTaskRun` has no `@Authorize` override](https://github.com/littlehorse-enterprises/littlehorse/blob/v1.3.2/server/src/main/java/io/littlehorse/server/LHServerListener.java#L1357-L1364),
   so it defaults to **`ALL_ACTIONS` over `ACL_ALL_RESOURCES`** in the applicable
   authorization context (or an admin principal). Ordinary TaskRun read permissions
   are insufficient. Inadequate permissions return `PERMISSION_DENIED`. Account
@@ -57,11 +58,12 @@ or returns a non-2xx response; it never becomes an empty queue.
 
 ## Configuration and running
 
-Use [`examples/config.json`](examples/config.json). Queue aliases map to exact
+Use [`examples/config.yaml`](examples/config.yaml). Queue aliases map to exact
 TaskDef names; all configured TaskDefs must already exist in the selected tenant.
 Names are case-sensitive alphanumeric/hyphen strings with alphanumeric ends.
-Duplicate aliases or JSON properties, null values, unknown JSON fields, missing
-queues and invalid settings fail startup. Optional settings:
+Duplicate aliases or keys, null values, unknown fields, missing queues and
+invalid settings fail startup. If you already have a JSON config, pass its path
+with `-config`. Optional settings:
 
 | Setting | Default | Accepted values |
 |---|---|---|
@@ -101,12 +103,15 @@ refresh can outlive an HTTP request because the SDK serializes refresh and may
 probe more than one OAuth authentication style. Each token HTTP attempt is
 bounded. Token endpoint TLS uses system roots, not `LHC_CA_CERT`.
 
-For a trusted local plaintext development server:
+For a trusted local plaintext development server, register the sample TaskDefs
+first. If you only registered `resize-image`, point `-config` at a one-queue file
+that maps `image-resizes` to it instead.
+Run `curl` in a separate terminal after the adapter starts:
 
 ```sh
 export LHC_API_HOST=localhost LHC_API_PORT=2023 LHC_TENANT_ID=default
-go run . -config examples/config.json -listen :8080
-curl --fail http://localhost:8080/queues/page-snapshots
+go run . -config examples/config.yaml -listen :8080
+curl --fail http://localhost:8080/queues/image-resizes
 # {"queueDepth":40}
 ```
 
@@ -149,10 +154,13 @@ prefer OpenTelemetry over OTLP.
 
 [`examples/kubernetes.yaml`](examples/kubernetes.yaml) contains the adapter's
 Deployment, ClusterIP Service, non-secret ConfigMap, external TLS Secret reference,
-resource sizing/probes and a ScaledObject targeting an **existing** StatefulSet.
-The namespaces and TLS certificate names must match your installation. If the
-registry requires pull authentication, provision an image-pull Secret and reference
-it in the adapter pod spec.
+resource sizing/probes and a ScaledObject targeting an **existing** StatefulSet
+named `image-resize-workers`. The namespaces and TLS certificate names must match
+your installation. Pin the GHCR image to a published release tag or digest before
+deploying. The published image is `linux/amd64` only; the example Deployment
+selects Linux nodes with that architecture. For a private image, provision a
+Kubernetes image-pull Secret with GHCR read access and reference it in the
+adapter pod spec.
 
 The **ScaledObject and KEDA-generated HPA live in `task-workers`**, alongside the
 worker StatefulSet; the adapter is in `autoscaling-adapters`, LittleHorse in
@@ -197,33 +205,38 @@ Queue aggregation, weighted demand and scale-to-zero are outside this version.
 go test ./...
 go test -race ./...
 go vet ./...
-docker build -t littlehorse-queue-adapter .
+docker buildx build --platform linux/amd64 --load -t littlehorse-queue-adapter .
 ```
 
-The multi-stage Dockerfile pins both base-image digests, builds a static binary
-and runs as UID/GID 65532 in distroless with CA roots. The Docker context allowlist
-excludes configuration and secrets.
+The multi-stage Dockerfile builds a static binary and runs as UID/GID 65532 in
+distroless with CA roots. The Docker context excludes configuration and secrets.
 
-GitHub Actions follows the existing self-hosted registry convention:
+GitHub-hosted runners run Go checks. PRs build the `linux/amd64` container without
+pushing. Pushes to any branch in `scarcemedia/littlehorse-queue-adapter` build and
+publish that image to `ghcr.io/scarcemedia/littlehorse-queue-adapter` after CI passes.
+The tag includes the branch and short commit SHA, e.g. `branch-feature-queue_a1b2c3d`.
+Each successful PR merge into `main` also gets a `YYYY.MM.NN` image tag and a
+matching GitHub release. Direct pushes to `main` get only the branch tag.
+`latest` moves after the release is created and never rolls back to an older
+merge when runs finish out of order. There is no deployment job.
 
-- PR CI and reusable CI run formatting, tests, race tests, vet and a Linux build.
-- Branch pushes/manual builds run CI then push
-  `docker.custenborder.com/scarcemedia/littlehorse-queue-adapter:branch-<branch>_<sha>`
-  (or a validated manual tag).
-- Main runs CI then publishes `YYYY.MM.NN` and `latest` images, followed by a GitHub
-  release. **There is no deployment job.**
-
-Provide a self-hosted runner with Go setup support, a C compiler for race tests,
-Docker/Buildx and registry access. Supply `NEXUS_USERNAME` and `NEXUS_PASSWORD` as
-repository or organization Actions secrets with access to this repository.
+Maintainers should protect `main` before the first GHCR release: require PRs and the
+`Go and container checks` status check before merging. After the first successful
+publish, confirm the tags and GitHub release. GHCR packages start private, and
+package visibility is managed separately from repository visibility. To allow
+anonymous pulls, set the package to public in its **Package settings** and
+verify an unauthenticated pull of the dated tag. If the workflow cannot write an
+existing package, check **Manage Actions access** in the package settings and
+grant the publishing repository write access.
 
 ## Real-server integration smoke check — not executed here
 
-Use a disposable tenant on **LittleHorse 1.3.1** and a matching `lhctl` 1.3.1.
+Use a disposable tenant on **LittleHorse 1.3.2** and a matching `lhctl` 1.3.2.
+Both are available as `1.3.2` images in `ghcr.io/littlehorse-enterprises/littlehorse`
+(`lh-server` and `lhctl`).
 Configure the adapter and CLI for the same endpoint, tenant and authorized identity.
-Pre-register a TaskDef and a no-input WfSpec whose single task uses that TaskDef;
-for the commands below it is `take-page-snapshot`. Use a one-queue adapter config
-if the other example TaskDefs are absent.
+Pre-register `resize-image` and a no-input WfSpec whose single task uses it.
+Use a one-queue adapter config if the other example TaskDefs are absent.
 
 1. Stop all workers polling that tenant/TaskDef. Start the adapter. Confirm
    `/healthz` and `/readyz` return 200. Check a newly empty queue returns zero.
@@ -232,8 +245,8 @@ if the other example TaskDefs are absent.
    ```bash
    export SMOKE_WFSPEC=your-registered-smoke-workflow
    for ((i=0; i<20; i++)); do lhctl run "$SMOKE_WFSPEC"; done
-   lhctl count taskRun take-page-snapshot --status TASK_SCHEDULED
-   curl --fail http://localhost:8080/queues/page-snapshots
+   lhctl count taskRun resize-image --status TASK_SCHEDULED
+   curl --fail http://localhost:8080/queues/image-resizes
    ```
 
    Allow for index propagation; with one task per run and no other traffic, both
@@ -250,6 +263,6 @@ if the other example TaskDefs are absent.
    After successful startup, interrupt upstream connectivity: queue GETs must
    fail non-2xx, never return zero, while local health probes remain successful.
 
-Executed locally: standard Go tests (including in-process gRPC SDK integration),
-race tests and vet. A real LittleHorse/KEDA cluster smoke check and Docker image
-build have **not** been executed in this workspace; no Docker daemon was available.
+Passed locally: Go tests (including in-process gRPC SDK integration), race tests,
+vet and the no-push `linux/amd64` Docker build check. The live LittleHorse/KEDA
+smoke check above has **not** been run.

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,13 +21,13 @@ func TestRunRejectsIncompatibleServer(t *testing.T) {
 	startSDKServer(t, sdkServer{count: func(context.Context, *lhproto.CountTaskRunRequest) (*lhproto.Count, error) {
 		return nil, status.Error(codes.Unimplemented, "private")
 	}})
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"queues":[{"alias":"page-snapshots","taskDef":"take-page-snapshot"}]}`), 0600); err != nil {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("queues:\n  - alias: image-resizes\n    taskDef: resize-image\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	err := run(context.Background(), path, "127.0.0.1:0", slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	if err == nil {
-		t.Fatal("started with incompatible server")
+	if err == nil || !strings.Contains(err.Error(), "CountTaskRun failed (Unimplemented)") {
+		t.Fatalf("expected incompatible server error, got %v", err)
 	}
 }
 
@@ -56,7 +57,7 @@ func TestGracefulShutdownDrainsRequests(t *testing.T) {
 	response := make(chan int, 1)
 	go func() {
 		client := &http.Client{Timeout: 5 * time.Second}
-		resp, err := client.Get("http://" + listener.Addr().String() + "/queues/page-snapshots")
+		resp, err := client.Get("http://" + listener.Addr().String() + "/queues/image-resizes")
 		if err != nil {
 			response <- 0
 			return

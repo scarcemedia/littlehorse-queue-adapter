@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	configPath := flag.String("config", "config.json", "path to queue configuration JSON")
+	configPath := flag.String("config", "config.yaml", "path to queue configuration YAML")
 	address := flag.String("listen", ":8080", "HTTP listen address")
 	flag.Parse()
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
